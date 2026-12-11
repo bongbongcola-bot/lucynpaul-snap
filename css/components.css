@@ -296,6 +296,30 @@ a.contact-card:hover {
   font-size: 15px;
 }
 
+/* ---------- 예약금 안내 (예약 페이지 상단) ---------- */
+
+.deposit {
+  display: inline-block;
+  margin-top: 28px;
+  padding: 18px 28px;
+  border: 1px solid var(--color-line);
+  background: var(--color-surface);
+  text-align: center;
+}
+
+.deposit__title {
+  font-size: 15px;
+  color: var(--color-muted);
+}
+
+.deposit__account {
+  margin-top: 6px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  user-select: all;
+}
+
 /* ---------- 모바일 하단 고정 문의 버튼 ---------- */
 
 .float-contact {
