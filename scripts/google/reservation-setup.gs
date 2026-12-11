@@ -15,7 +15,8 @@
  * 예약금 계좌는 공개 저장소에 올리지 않도록 스크립트 속성 DEPOSIT_ACCOUNT에 넣는다. (예: OO은행 000-0000-0000 예금주)
  * 기존 신청의 영수증은 createReceiptsForExisting()을 한 번 실행해 만든다.
  *
- * 사이트 예약 달력은 doGet()을 웹 앱(실행: 나, 액세스: 모든 사용자)으로 배포한 주소에서 마감 날짜·시간대만 읽는다.
+ * 사이트 예약 달력은 doGet()을 웹 앱(실행: 나, 액세스: 모든 사용자)으로 배포한 주소에서 마감 날짜·시간대와
+ * 가린 아기 이름(홍길동 → 홍○동)을 읽는다. 전체 이름은 웹 앱 밖으로 나가지 않는다.
  *
  * 이미 만든 폼에 시간대 질문을 넣을 때는 addSlotQuestion()을, 기존 종일 마감 일정을 바꿀 때는 migrateToSlots()를 한 번 실행한다.
  */
@@ -254,14 +255,12 @@ function onSheetEdit_(e) {
 
 // 기존 종일 "예약 마감" 일정을 지우고, 시트의 확정 건으로 시간대 일정을 다시 만든다. 한 번만 실행한다.
 function migrateToSlots() {
-  const props = PropertiesService.getScriptProperties();
   const cal = calendar_();
   const legacy = cal.getEvents(new Date('2020-01-01T00:00:00+09:00'), new Date('2035-01-01T00:00:00+09:00'))
     .filter((ev) => ev.getTitle() === LEGACY_BUSY_TITLE);
   legacy.forEach((ev) => ev.deleteEvent());
 
-  const ss = SpreadsheetApp.openById(props.getProperty('SHEET_ID'));
-  const sheet = ss.getSheets().find((s) => s.getFormUrl()) || ss.getSheets()[0];
+  const sheet = responseSheet_();
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   const rows = sheet.getLastRow() < 2 ? [] : sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
   let created = 0;
@@ -280,22 +279,81 @@ function migrateToSlots() {
 
 const BUSY_CACHE_KEY = 'busy';
 
-// 사이트 달력용 웹 앱. 고객 정보 없이 마감 날짜와 시간대만 내보낸다. 5분 동안 캐시한다.
+// 사이트 달력용 웹 앱. 마감 날짜·시간대와 가린 아기 이름만 내보낸다. 5분 동안 캐시한다.
 function doGet() {
   const cache = CacheService.getScriptCache();
   let json = cache.get(BUSY_CACHE_KEY);
   if (!json) {
     const now = Date.now();
+    let names = {};
+    try {
+      names = confirmedNames_();
+    } catch (err) {
+      console.error('아기 이름을 읽지 못했습니다: ' + err.message);
+    }
     const busy = calendar_().getEvents(new Date(now - 40 * 864e5), new Date(now + 400 * 864e5))
       .map((ev) => {
         const slot = SLOTS.find((s) => s.title === ev.getTitle());
-        return slot && { date: Utilities.formatDate(ev.getStartTime(), TZ, 'yyyy-MM-dd'), slot: slot === SLOTS[0] ? 'am' : 'pm' };
+        if (!slot) return null;
+        const item = { date: Utilities.formatDate(ev.getStartTime(), TZ, 'yyyy-MM-dd'), slot: slot === SLOTS[0] ? 'am' : 'pm' };
+        const name = names[item.date + '|' + item.slot];
+        if (name) item.name = name;
+        return item;
       })
       .filter(Boolean);
     json = JSON.stringify({ busy });
     cache.put(BUSY_CACHE_KEY, json, 300);
   }
   return ContentService.createTextOutput(json).setMimeType(ContentService.MimeType.JSON);
+}
+
+// 시트에서 '확정'인 예약의 아기 이름을 가려서 "yyyy-MM-dd|am" 키로 모은다. 한 시간대에 여러 건이면 · 로 잇는다.
+function confirmedNames_() {
+  const sheet = responseSheet_();
+  if (sheet.getLastRow() < 2) return {};
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const dateCol = headers.indexOf('촬영 날짜');
+  const statusCol = headers.indexOf('상태');
+  const nameCol = headers.indexOf('아기 이름');
+  if (dateCol < 0 || statusCol < 0 || nameCol < 0) return {};
+  const names = {};
+  sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues().forEach((row) => {
+    const date = row[dateCol];
+    const slot = slotOf_(row, headers);
+    const masked = maskBabyName_(row[nameCol]);
+    if (row[statusCol] !== '확정' || !slot || !(date instanceof Date) || !masked) return;
+    const key = Utilities.formatDate(date, TZ, 'yyyy-MM-dd') + '|' + (slot === SLOTS[0] ? 'am' : 'pm');
+    names[key] = names[key] ? names[key] + '·' + masked : masked;
+  });
+  return names;
+}
+
+// 아기 이름 가운데를 ○로 가린다. 홍길동 → 홍○동, 남궁민수 → 남○○수, 길동 → 길○, 쌍둥이 "가나다, 라마바" → 가○다·라○바
+// 괄호 속 태명·메모는 버린다.
+function maskBabyName_(raw) {
+  return String(raw == null ? '' : raw)
+    .replace(/\([^)]*\)/g, '')
+    .split(/[,/&+、]/)
+    .map((part) => {
+      const chars = Array.from(part.replace(/\s+/g, ''));
+      if (chars.length === 0) return '';
+      if (chars.length === 1) return '○';
+      if (chars.length === 2) return chars[0] + '○';
+      return chars[0] + '○'.repeat(chars.length - 2) + chars[chars.length - 1];
+    })
+    .filter(String)
+    .join('·');
+}
+
+// 아기 이름 가리기 확인용. 스크립트 편집기에서 실행하면 로그에 결과가 나온다.
+function testMaskBabyName() {
+  ['홍길동', '길동', '남궁민수', '홍 길 동', '홍길동(튼튼이)', '김하나, 김두리', 'Lucas', '', '한'].forEach((n) =>
+    Logger.log(JSON.stringify(n) + ' → ' + JSON.stringify(maskBabyName_(n))));
+}
+
+function responseSheet_() {
+  const ss = SpreadsheetApp.openById(PropertiesService.getScriptProperties().getProperty('SHEET_ID'));
+  return ss.getSheets().find((s) => s.getFormUrl()) || ss.getSheets()[0];
 }
 
 function calendar_() {

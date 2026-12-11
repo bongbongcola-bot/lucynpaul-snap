@@ -514,6 +514,14 @@ a.contact-card:hover {
   white-space: nowrap;
 }
 
+.bcal__chip-name {
+  display: block;
+  margin-top: 1px;
+  font-weight: 500;
+  white-space: normal;
+  word-break: keep-all;
+}
+
 .bcal__chip--am {
   background: var(--bcal-am);
 }
@@ -530,6 +538,18 @@ a.contact-card:hover {
   margin-top: 16px;
   color: var(--color-muted);
   font-size: 13px;
+}
+
+.bcal__nowrap {
+  white-space: nowrap;
+}
+
+.bcal__note {
+  margin: 8px 0 0;
+  word-break: keep-all;
+  color: var(--color-muted);
+  font-size: 13px;
+  text-align: center;
 }
 
 .bcal__swatch {
@@ -613,6 +633,11 @@ a.contact-card:hover {
 
   .bcal__chip-suffix {
     display: none;
+  }
+
+  .bcal__chip-name {
+    font-size: 10px;
+    letter-spacing: -0.04em;
   }
 }
 
