@@ -309,14 +309,15 @@ a.contact-card:hover {
 
 .deposit__title {
   font-size: 15px;
+  line-height: 1.65;
   color: var(--color-muted);
 }
 
 .deposit__account {
-  margin-top: 6px;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  margin-top: 8px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
   user-select: all;
 }
 
