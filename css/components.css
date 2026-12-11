@@ -301,7 +301,7 @@ a.contact-card:hover {
 .float-contact {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom));
   z-index: 40;
   display: none;
   align-items: center;
@@ -317,6 +317,11 @@ a.contact-card:hover {
 @media (max-width: 960px) {
   .float-contact {
     display: inline-flex;
+  }
+
+  /* 떠 있는 버튼(높이 약 45px + 아래 여백 20px)이 저작권 문구를 가리지 않도록 푸터 아래를 비워 둔다 */
+  .site-footer {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
 }
 
