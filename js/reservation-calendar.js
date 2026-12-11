@@ -1,4 +1,5 @@
-// 예약 마감 달력: Apps Script 웹 앱(doGet)에서 마감 날짜·시간대를 받아 월 달력으로 그린다.
+// 예약 마감 달력: Apps Script 웹 앱(doGet)에서 마감 날짜·시간대와 가린 아기 이름(홍○동)을 받아 월 달력으로 그린다.
+// 이름 가리기는 Apps Script에서 하므로 전체 이름은 브라우저로 오지 않는다.
 // 데이터 원본은 구글 캘린더 '루시앤폴스냅 촬영 일정'이고, 코드는 scripts/google/reservation-setup.gs에 있다.
 
 (function () {
@@ -28,9 +29,9 @@
     .then((res) => (res.ok ? res.json() : Promise.reject(res.status)))
     .then((data) => {
       busy = new Map();
-      data.busy.forEach(({ date, slot }) => {
-        if (!busy.has(date)) busy.set(date, new Set());
-        busy.get(date).add(slot);
+      data.busy.forEach(({ date, slot, name }) => {
+        if (!busy.has(date)) busy.set(date, new Map());
+        busy.get(date).set(slot, name || busy.get(date).get(slot) || "");
       });
       render();
     })
@@ -50,12 +51,16 @@
     for (let i = 0; i < startDay; i++) cells += '<div class="bcal__day is-empty"></div>';
     for (let d = 1; d <= days; d++) {
       const k = key(y, m, d);
-      const slots = busy.get(k) || new Set();
+      const slots = busy.get(k) || new Map();
       const classes = ["bcal__day"];
       if (k < today) classes.push("is-past");
       if (k === today) classes.push("is-today");
       const chips = ["am", "pm"].filter((s) => slots.has(s))
-        .map((s) => `<span class="bcal__chip bcal__chip--${s}">${SLOT_LABEL[s]}<span class="bcal__chip-suffix"> 마감</span></span>`)
+        .map((s) => {
+          const name = slots.get(s);
+          const nameHtml = name ? `<span class="bcal__chip-name">${name.split("·").map((n) => `<span class="bcal__nowrap">${escapeHtml(n)}</span>`).join("·<wbr>")}</span>` : "";
+          return `<span class="bcal__chip bcal__chip--${s}">${SLOT_LABEL[s]}<span class="bcal__chip-suffix"> 마감</span>${nameHtml}</span>`;
+        })
         .join("");
       cells += `<div class="${classes.join(" ")}"><span class="bcal__num">${d}</span>${chips}</div>`;
     }
@@ -73,7 +78,12 @@
       <div class="bcal__legend">
         <span><i class="bcal__swatch bcal__chip--am"></i>오전 마감 (10:00~14:00)</span>
         <span><i class="bcal__swatch bcal__chip--pm"></i>오후 마감 (15:00~20:00)</span>
-      </div>`;
+      </div>
+      <p class="bcal__note">예약이 확정되면 아기 이름 일부가 함께 표시돼요. <span class="bcal__nowrap">(예: 홍○동)</span></p>`;
+  }
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   }
 
   root.addEventListener("click", (e) => {
