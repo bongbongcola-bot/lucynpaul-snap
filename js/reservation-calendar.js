@@ -6,7 +6,7 @@
   const ENDPOINT = "https://script.google.com/macros/s/AKfycbzUiwJfOL2mN7eGveF-eEUKd4GeXL9k0KlRXrbgXzvzQdIDBBZTcePpapBq4QHnRJU/exec";
   const KAKAO_URL = "https://pf.kakao.com/_xgerAG/chat";
   const MONTHS_AHEAD = 12;
-  const SLOT_LABEL = { am: "오전", pm: "오후" };
+  const SLOT_LABEL = { am: "1부", pm: "2부" };
   const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
   const root = document.getElementById("busy-calendar");
@@ -58,7 +58,7 @@
       const chips = ["am", "pm"].filter((s) => slots.has(s))
         .map((s) => {
           const name = slots.get(s);
-          // 오전·오후는 색으로만 구분하고 칸에는 가린 이름(없으면 "마감")만 쓴다. 글자는 화면 낭독기용으로 남긴다.
+          // 1부·2부는 색으로만 구분하고 칸에는 가린 이름(없으면 "마감")만 쓴다. 글자는 화면 낭독기용으로 남긴다.
           const label = name
             ? name.split("·").map((n) => `<span class="bcal__nowrap">${escapeHtml(n)}</span>`).join("·<wbr>")
             : "마감";
@@ -80,8 +80,8 @@
         ${cells}
       </div>
       <div class="bcal__legend">
-        <span><i class="bcal__swatch bcal__chip--am"></i>오전 마감 (10:00~14:00)</span>
-        <span><i class="bcal__swatch bcal__chip--pm"></i>오후 마감 (15:00~20:00)</span>
+        <span><i class="bcal__swatch bcal__chip--am"></i>1부 마감 (10:00~14:00)</span>
+        <span><i class="bcal__swatch bcal__chip--pm"></i>2부 마감 (15:00~20:00)</span>
       </div>
       <p class="bcal__note">예약이 확정되면 아기 이름 일부가 함께 표시돼요. <span class="bcal__nowrap">(예: 홍○동)</span></p>`;
   }
