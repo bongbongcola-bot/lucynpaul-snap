@@ -23,4 +23,4 @@
 - 상품은 앨범세트·싱글앨범·데이터 3개이며 예약 신청서 선택지와 같아야 한다. 가격은 사이트에 쓰지 않는다.
 - 데이터 상품의 스케치 영상은 초상권 활용 동의 시에만 포함된다.
 - 예약은 구글 폼·시트·캘린더(lucynpaulsnap 계정)와 Apps Script 트리거로 처리한다. 코드는 `scripts/google/reservation-setup.gs`, 업무 흐름은 `docs/reservation-workflow.md`.
-- 공개 저장소이므로 커밋 메시지와 파일에 고객·아이 이름, 연락처, 계좌번호를 넣지 않는다.
+- 공개 저장소이므로 커밋 메시지와 파일에 고객·아이 이름, 연락처, 계좌번호를 넣지 않는다. 예외: 예약금 입금 계좌는 사장님 요청으로 예약 페이지와 신청서에 공개한다(`reservation.html`, `reservation-setup.gs`의 `DEPOSIT_NOTICE`).

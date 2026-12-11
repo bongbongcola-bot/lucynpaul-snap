@@ -47,7 +47,17 @@ const SLOTS = [
 ];
 const LEGACY_BUSY_TITLE = '예약 마감';
 const TZ = 'Asia/Seoul';
+// 예약금 입금 계좌. 사장님 요청으로 홈페이지와 신청서에 공개한다.
+const DEPOSIT_NOTICE = '예약금 10만 원 입금 부탁드립니다.\n신한 110-494-696262 정봉교';
+const DEPOSIT_ITEM = '예약금 확인';
+const DEPOSIT_CHOICE = '예약금 10만 원 입금 안내를 확인했습니다.';
+const CONFIRMATION_MESSAGE =
+  '신청서가 접수되었습니다. 예약금 10만 원을 입금해 주시면 확인 후 카카오톡으로 확정 안내를 드립니다.\n' +
+  DEPOSIT_NOTICE.split('\n')[1] + '\n' +
+  '입금자명에 아기 이름을 붙여 주세요. (예: 홍길동_아기이름)';
 const FORM_DESCRIPTION = [
+  DEPOSIT_NOTICE,
+  '',
   '상담을 마친 뒤 작성해 주세요.',
   '신청서 작성과 예약금 입금이 모두 끝나면 예약이 확정됩니다. 입금 전에는 날짜가 잡히지 않습니다.',
   '1인 작가가 직접 촬영하며, 하루 두 가족(1부 10:00~14:00, 2부 15:00~20:00)까지 촬영합니다.',
@@ -83,10 +93,7 @@ function buildForm_() {
   form.setDescription(FORM_DESCRIPTION);
   form.setCollectEmail(false);
   form.setLimitOneResponsePerUser(false);
-  form.setConfirmationMessage(
-    '신청서가 접수되었습니다. 카카오톡으로 예약금 안내를 드립니다.\n' +
-    '예약금 입금 시 입금자명에 아기 이름을 붙여 주세요. (예: 홍길동_아기이름)'
-  );
+  form.setConfirmationMessage(CONFIRMATION_MESSAGE);
 
   form.addTextItem().setTitle('예약자 성함').setRequired(true);
   form.addTextItem().setTitle('연락처').setHelpText('예: 010-1234-5678').setRequired(true)
@@ -102,7 +109,24 @@ function buildForm_() {
   form.addParagraphTextItem().setTitle('요청 사항').setHelpText('행사 순서, 꼭 담고 싶은 장면 등');
   form.addCheckboxItem().setTitle('예약 규정 확인')
     .setChoiceValues(['예약 절차와 변경·취소·환불 규정을 확인했습니다.']).setRequired(true);
+  addDepositItem_(form);
   return form;
+}
+
+function addDepositItem_(form) {
+  return form.addCheckboxItem().setTitle(DEPOSIT_ITEM).setHelpText(DEPOSIT_NOTICE)
+    .setChoiceValues([DEPOSIT_CHOICE]).setRequired(true);
+}
+
+// 이미 만든 폼에 예약금 안내(설명 맨 위, 접수 완료 문구)와 맨 아래 "예약금 확인" 체크박스를 넣는다.
+// 여러 번 실행해도 체크박스는 하나만 생긴다.
+function addDepositNotice() {
+  const form = FormApp.openById(PropertiesService.getScriptProperties().getProperty('FORM_ID'));
+  form.setDescription(FORM_DESCRIPTION);
+  form.setConfirmationMessage(CONFIRMATION_MESSAGE);
+  const exists = form.getItems().some((it) => it.getTitle() === DEPOSIT_ITEM);
+  if (!exists) addDepositItem_(form);
+  Logger.log('예약금 안내 반영, 체크박스 ' + (exists ? '이미 있음' : '추가'));
 }
 
 function addEventTimeItem_(form) {
