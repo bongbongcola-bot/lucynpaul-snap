@@ -6,9 +6,10 @@
  *   1. 구글 폼 "루시앤폴스냅 돌스냅 예약 신청서"
  *   2. 응답이 쌓이는 시트 "루시앤폴스냅 예약 접수" (+ 상태·예약금 입금일·메모 열)
  *   3. 캘린더 "루시앤폴스냅 촬영 일정" (사이트에 공개할 마감 달력)
- *   4. 트리거: 신청서가 들어오면 고객 영수증 문서를 만들고 메일 알림, 시트에서 상태를 "확정"으로 바꾸면 달력에 "오전/오후 예약 마감" 표시
+ *   4. 트리거: 신청서가 들어오면 고객 영수증 문서를 만들고 메일 알림, 시트에서 상태를 "확정"으로 바꾸면 달력에 1부/2부 마감 표시
  *
- * 하루 두 팀(오전·오후)까지 촬영한다. 마감 표시도 시간대별로 한다.
+ * 하루 두 팀(1부·2부)까지 촬영한다. 마감 표시도 1부·2부별로 한다.
+ * 신청서에는 시간대 질문이 없고, "행사 시작 시간"(24시간 목록)이 14시 전이면 1부, 14시부터는 2부로 본다.
  * 달력에는 고객 정보를 넣지 않는다. 공개 달력이기 때문이다.
  *
  * 영수증은 드라이브 "고객영수증안내" 폴더(공유하지 않음)에 구글 문서로 쌓인다. 문자·카톡으로 복사해 보내는 용도다.
@@ -18,7 +19,8 @@
  * 사이트 예약 달력은 doGet()을 웹 앱(실행: 나, 액세스: 모든 사용자)으로 배포한 주소에서 마감 날짜·시간대와
  * 가린 아기 이름(홍길동 → 홍○동)을 읽는다. 전체 이름은 웹 앱 밖으로 나가지 않는다.
  *
- * 이미 만든 폼에 시간대 질문을 넣을 때는 addSlotQuestion()을, 기존 종일 마감 일정을 바꿀 때는 migrateToSlots()를 한 번 실행한다.
+ * 이미 만든 폼을 "촬영 시간대" 삭제·"행사 시작 시간" 목록으로 바꿀 때는 migrateToEventTime()을,
+ * 기존 종일 마감 일정을 바꿀 때는 migrateToSlots()를 한 번 실행한다.
  */
 
 const NAMES = {
@@ -31,17 +33,24 @@ const POLICY_URL = 'https://bongbongcola-bot.github.io/lucynpaul-snap/reservatio
 const PRODUCTS = ['데이터', '싱글앨범', '앨범세트'];
 const EXTRAS = ['초상권 활용 동의 (사진·영상을 포트폴리오에 사용)', '촬영 후기 작성', '짝꿍(지인 소개)'];
 const STATUS = ['접수', '확정', '촬영완료', '납품완료', '취소'];
+// 예전 신청서의 시간대 질문. 지금 신청서에는 없지만 시트의 예전 응답을 읽을 때 쓴다.
 const SLOT_ITEM = '촬영 시간대';
+const EVENT_TIME_ITEM = '행사 시작 시간';
+const LEGACY_TIME_ITEM = '촬영 시작 시간';
+// 09:00~20:00, 30분 간격. 구글 폼 시간 질문은 오전/오후로만 보여서 24시간 목록으로 고르게 한다.
+const EVENT_TIMES = Array.from({ length: 23 }, (_, i) => String(9 + Math.floor(i / 2)).padStart(2, '0') + (i % 2 ? ':30' : ':00'));
+const SLOT_SPLIT_HOUR = 14;
+// title은 캘린더 일정 제목이다. 이미 만든 일정과 맞춰야 해서 바꾸지 않는다. legacyLabel은 예전 "촬영 시간대" 답이다.
 const SLOTS = [
-  { label: '오전 (10:00~14:00)', title: '오전 예약 마감', start: '10:00', end: '14:00' },
-  { label: '오후 (15:00~20:00)', title: '오후 예약 마감', start: '15:00', end: '20:00' },
+  { label: '1부 (10:00~14:00)', legacyLabel: '오전 (10:00~14:00)', title: '오전 예약 마감', start: '10:00', end: '14:00' },
+  { label: '2부 (15:00~20:00)', legacyLabel: '오후 (15:00~20:00)', title: '오후 예약 마감', start: '15:00', end: '20:00' },
 ];
 const LEGACY_BUSY_TITLE = '예약 마감';
 const TZ = 'Asia/Seoul';
 const FORM_DESCRIPTION = [
   '상담을 마친 뒤 작성해 주세요.',
   '신청서 작성과 예약금 입금이 모두 끝나면 예약이 확정됩니다. 입금 전에는 날짜가 잡히지 않습니다.',
-  '1인 작가가 직접 촬영하며, 하루 두 가족(오전 10:00~14:00, 오후 15:00~20:00)까지 촬영합니다.',
+  '1인 작가가 직접 촬영하며, 하루 두 가족(1부 10:00~14:00, 2부 15:00~20:00)까지 촬영합니다.',
 ].join('\n');
 
 function setup() {
@@ -85,8 +94,7 @@ function buildForm_() {
       .setHelpText('휴대폰 번호 형식으로 적어 주세요.').build());
   form.addTextItem().setTitle('아기 이름').setRequired(true);
   form.addDateItem().setTitle('촬영 날짜').setRequired(true);
-  addSlotItem_(form);
-  form.addTimeItem().setTitle('촬영 시작 시간').setHelpText('행사 시작 시간이 아니라 촬영을 시작할 시간입니다.').setRequired(true);
+  addEventTimeItem_(form);
   form.addTextItem().setTitle('촬영 장소').setHelpText('지역과 장소 이름 (예: 청주 메리다컨벤션)').setRequired(true);
   form.addMultipleChoiceItem().setTitle('상품').setChoiceValues(PRODUCTS).setRequired(true);
   form.addCheckboxItem().setTitle('추가 신청').setHelpText('해당하는 항목을 모두 골라 주세요. 할인 혜택은 상담 때 안내드립니다.')
@@ -97,19 +105,28 @@ function buildForm_() {
   return form;
 }
 
-function addSlotItem_(form) {
-  return form.addMultipleChoiceItem().setTitle(SLOT_ITEM).setChoiceValues(SLOTS.map((s) => s.label)).setRequired(true);
+function addEventTimeItem_(form) {
+  return form.addListItem().setTitle(EVENT_TIME_ITEM)
+    .setHelpText('돌잔치(행사)가 시작하는 시간을 골라 주세요. 14시 전 시작은 1부(10:00~14:00), 14시부터는 2부(15:00~20:00) 촬영입니다.')
+    .setChoiceValues(EVENT_TIMES).setRequired(true);
 }
 
-// 이미 만든 폼에 "촬영 시간대" 질문을 "촬영 날짜" 바로 아래에 넣고 안내 문구를 고친다. 한 번만 실행한다.
-function addSlotQuestion() {
+// 이미 만든 폼에서 "촬영 시간대" 질문을 지우고, "촬영 시작 시간"(오전/오후 시간 선택)을
+// "행사 시작 시간"(24시간 목록)으로 바꾼다. 시트의 예전 응답 열은 그대로 남는다. 한 번만 실행한다.
+function migrateToEventTime() {
   const form = FormApp.openById(PropertiesService.getScriptProperties().getProperty('FORM_ID'));
   form.setDescription(FORM_DESCRIPTION);
-  if (form.getItems().some((it) => it.getTitle() === SLOT_ITEM)) return Logger.log('이미 있습니다.');
-  const dateItem = form.getItems().find((it) => it.getTitle() === '촬영 날짜');
-  const item = addSlotItem_(form);
-  form.moveItem(item.getIndex(), dateItem.getIndex() + 1);
-  Logger.log('추가했습니다.');
+  const find = (title) => form.getItems().find((it) => it.getTitle() === title);
+  const slotItem = find(SLOT_ITEM);
+  if (slotItem) form.deleteItem(slotItem);
+  if (find(EVENT_TIME_ITEM)) return Logger.log('이미 바꿨습니다. 촬영 시간대 질문 ' + (slotItem ? '삭제' : '없음'));
+  const oldTime = find(LEGACY_TIME_ITEM);
+  const anchor = oldTime || find('촬영 날짜');
+  const index = oldTime ? oldTime.getIndex() : anchor.getIndex() + 1;
+  const item = addEventTimeItem_(form);
+  form.moveItem(item.getIndex(), index);
+  if (oldTime) form.deleteItem(form.getItems().find((it) => it.getTitle() === LEGACY_TIME_ITEM));
+  Logger.log('촬영 시간대 질문 ' + (slotItem ? '삭제' : '없음') + ', 행사 시작 시간 질문 추가');
 }
 
 function addManagementColumns_(ss) {
@@ -143,12 +160,23 @@ function answers_(response) {
   return r;
 }
 
-// 폼 답으로 시간대를 정한다. 시간대 질문이 없던 예전 응답은 촬영 시작 시간이 14시 전이면 오전으로 본다.
+// 폼 답으로 1부·2부를 정한다. 예전 "촬영 시간대" 답이 있으면 그것을, 없으면 시작 시간이 14시 전이면 1부로 본다.
 function slotOfAnswers_(r) {
-  const answered = SLOTS.find((s) => s.label === r[SLOT_ITEM]);
-  if (answered) return answered;
-  const hour = parseInt(String(r['촬영 시작 시간']), 10);
-  return isNaN(hour) ? null : hour < 14 ? SLOTS[0] : SLOTS[1];
+  return slotOfAnswer_(r[SLOT_ITEM]) || slotOfHour_(hourOf_(r[EVENT_TIME_ITEM] || r[LEGACY_TIME_ITEM]));
+}
+
+function slotOfAnswer_(answer) {
+  return SLOTS.find((s) => s.label === answer || s.legacyLabel === answer) || null;
+}
+
+function hourOf_(value) {
+  if (value instanceof Date) return Number(Utilities.formatDate(value, TZ, 'H'));
+  const hour = parseInt(String(value == null ? '' : value), 10);
+  return isNaN(hour) ? null : hour;
+}
+
+function slotOfHour_(hour) {
+  return hour == null ? null : hour < SLOT_SPLIT_HOUR ? SLOTS[0] : SLOTS[1];
 }
 
 // 신청 내용을 고객에게 그대로 보낼 수 있는 영수증 문서로 만든다. 같은 이름의 문서가 있으면 그것을 돌려준다.
@@ -198,8 +226,8 @@ function receiptText_(r, day, slot) {
     '▶ 연락처: ' + r['연락처'],
     '▶ 아기 이름: ' + r['아기 이름'],
     '▶ 촬영 날짜: ' + Utilities.formatDate(day, TZ, 'yyyy년 M월 d일') + ' (' + weekday + ')',
-    '▶ 촬영 시간대: ' + (slot ? slot.label : '상담 때 확인'),
-    '▶ 촬영 시작 시간: ' + r['촬영 시작 시간'],
+    '▶ 촬영: ' + (slot ? slot.label : '상담 때 확인'),
+    '▶ 행사 시작 시간: ' + (r[EVENT_TIME_ITEM] || r[LEGACY_TIME_ITEM] || '상담 때 확인'),
     '▶ 촬영 장소: ' + r['촬영 장소'],
     '▶ 상품: ' + r['상품'],
     '▶ 추가 신청: ' + or(r['추가 신청']),
@@ -223,7 +251,7 @@ function createReceiptsForExisting() {
   form.getResponses().forEach((res) => Logger.log(createReceipt_(answers_(res)).getName()));
 }
 
-// 시트에서 상태를 "확정"으로 바꾸면 촬영 날짜의 해당 시간대에 "오전/오후 예약 마감" 일정을 만든다.
+// 시트에서 상태를 "확정"으로 바꾸면 촬영 날짜의 1부/2부 시간대에 마감 일정을 만든다.
 // "취소"로 바꾸면 같은 날 같은 시간대에 확정된 다른 예약이 없을 때 그 일정을 지운다.
 function onSheetEdit_(e) {
   const sheet = e.range.getSheet();
@@ -360,14 +388,12 @@ function calendar_() {
   return CalendarApp.getCalendarById(PropertiesService.getScriptProperties().getProperty('CALENDAR_ID'));
 }
 
-// "촬영 시간대" 답으로 정한다. 답이 없는 예전 응답은 "촬영 시작 시간"이 14시 전이면 오전, 아니면 오후로 본다.
+// 시트 행의 1부·2부. 예전 "촬영 시간대" 답, "행사 시작 시간", 예전 "촬영 시작 시간" 순으로 본다.
 function slotOf_(row, headers) {
-  const answered = SLOTS.find((s) => s.label === row[headers.indexOf(SLOT_ITEM)]);
-  if (answered) return answered;
-  const time = row[headers.indexOf('촬영 시작 시간')];
-  if (time instanceof Date) return Number(Utilities.formatDate(time, TZ, 'H')) < 14 ? SLOTS[0] : SLOTS[1];
-  const hour = parseInt(String(time), 10);
-  return isNaN(hour) ? null : hour < 14 ? SLOTS[0] : SLOTS[1];
+  const col = (title) => headers.indexOf(title);
+  const cell = (title) => (col(title) < 0 ? '' : row[col(title)]);
+  return slotOfAnswer_(cell(SLOT_ITEM))
+    || slotOfHour_(hourOf_(cell(EVENT_TIME_ITEM) === '' ? cell(LEGACY_TIME_ITEM) : cell(EVENT_TIME_ITEM)));
 }
 
 function slotRange_(date, slot) {
