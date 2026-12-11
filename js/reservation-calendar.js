@@ -58,8 +58,12 @@
       const chips = ["am", "pm"].filter((s) => slots.has(s))
         .map((s) => {
           const name = slots.get(s);
-          const nameHtml = name ? `<span class="bcal__chip-name">${name.split("·").map((n) => `<span class="bcal__nowrap">${escapeHtml(n)}</span>`).join("·<wbr>")}</span>` : "";
-          return `<span class="bcal__chip bcal__chip--${s}">${SLOT_LABEL[s]}<span class="bcal__chip-suffix"> 마감</span>${nameHtml}</span>`;
+          // 오전·오후는 색으로만 구분하고 칸에는 가린 이름(없으면 "마감")만 쓴다. 글자는 화면 낭독기용으로 남긴다.
+          const label = name
+            ? name.split("·").map((n) => `<span class="bcal__nowrap">${escapeHtml(n)}</span>`).join("·<wbr>")
+            : "마감";
+          const title = `${SLOT_LABEL[s]} 마감${name ? " · " + name : ""}`;
+          return `<span class="bcal__chip bcal__chip--${s}" title="${escapeHtml(title)}"><span class="bcal__sr">${SLOT_LABEL[s]} </span>${label}</span>`;
         })
         .join("");
       cells += `<div class="${classes.join(" ")}"><span class="bcal__num">${d}</span>${chips}</div>`;
