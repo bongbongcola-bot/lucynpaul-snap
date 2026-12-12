@@ -187,21 +187,50 @@ function onFormSubmit_(e) {
 // 새 신청을 디스코드 채널로 알린다. 웹훅 주소는 공개 저장소에 올리지 않도록
 // 스크립트 속성 DISCORD_WEBHOOK_URL에서 읽는다. 속성이 없으면 아무것도 하지 않는다.
 function notifyDiscord_(r) {
-  const url = PropertiesService.getScriptProperties().getProperty('DISCORD_WEBHOOK_URL');
+  const props = PropertiesService.getScriptProperties();
+  const url = props.getProperty('DISCORD_WEBHOOK_URL');
   if (!url) return false;
   const slot = slotOfAnswers_(r);
-  const time = r[EVENT_TIME_ITEM] || r[LEGACY_TIME_ITEM];
-  const lines = [
-    '📸 **새 예약 신청**',
-    '날짜: ' + (r['촬영 날짜'] || '-'),
-    '시간대: ' + (slot ? slot.label : '-') + (time ? ' (행사 시작 ' + (time instanceof Date ? Utilities.formatDate(time, TZ, 'HH:mm') : time) + ')' : ''),
-    '상품: ' + (r['상품'] || '-'),
-    '아기 이름: ' + (r['아기 이름'] || '-'),
+  const slotName = slot ? slot.label.split(' ')[0] : '';
+  const rawTime = r[EVENT_TIME_ITEM] || r[LEGACY_TIME_ITEM];
+  const time = rawTime instanceof Date ? Utilities.formatDate(rawTime, TZ, 'HH:mm') : rawTime || '';
+  const date = r['촬영 날짜'] || '';
+  let dateLabel = date || '-';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    const day = new Date(date + 'T00:00:00+09:00');
+    dateLabel = date + ' (' + '일월화수목금토'[Number(Utilities.formatDate(day, TZ, 'u')) % 7] + ')';
+  }
+  const baby = r['아기 이름'] || '-';
+  const product = r['상품'] || '-';
+  const extras = [].concat(r['추가 신청'] || []).join(', ');
+  const fields = [
+    { name: '📅 촬영 날짜', value: dateLabel, inline: true },
+    { name: '⏰ 시간대', value: (slot ? slot.label : '-') + (time ? '\n행사 시작 ' + time : ''), inline: true },
+    { name: '👶 아기 이름', value: baby, inline: true },
+    { name: '📦 상품', value: product, inline: true },
   ];
+  if (extras) fields.push({ name: '➕ 추가 신청', value: extras, inline: true });
+  if (r['촬영 장소']) fields.push({ name: '📍 장소', value: String(r['촬영 장소']), inline: true });
+  const sheetId = props.getProperty('SHEET_ID');
+  const payload = {
+    username: '루시앤폴스냅 예약 알림',
+    // 휴대폰 푸시에는 content만 보이므로 한 줄 요약을 넣는다.
+    content: '📸 새 예약 신청 · ' + [date, slotName, baby].filter(String).join(' · '),
+    embeds: [{
+      title: '새 예약 신청이 들어왔어요',
+      url: sheetId ? 'https://docs.google.com/spreadsheets/d/' + sheetId + '/edit' : undefined,
+      description: '상담 내용과 예약금 입금을 확인한 뒤 시트에서 상태를 "확정"으로 바꿔 주세요.',
+      color: 0xa88b6a,
+      fields: fields,
+      footer: { text: '예약 신청서 · 시트 열기는 제목을 누르세요' },
+      timestamp: new Date().toISOString(),
+    }],
+    allowed_mentions: { parse: [] },
+  };
   const res = UrlFetchApp.fetch(url, {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ content: lines.join('\n'), allowed_mentions: { parse: [] } }),
+    payload: JSON.stringify(payload),
     muteHttpExceptions: true,
   });
   if (res.getResponseCode() >= 300) throw new Error('HTTP ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200));
@@ -210,7 +239,7 @@ function notifyDiscord_(r) {
 
 // 웹훅 주소를 넣은 뒤 한 번 실행해 디스코드에 시험 메시지가 오는지 확인한다. (처음 실행할 때 외부 연결 권한을 승인한다)
 function testDiscordNotify() {
-  const sent = notifyDiscord_({ '촬영 날짜': '2027-01-01', [EVENT_TIME_ITEM]: '11:30', '상품': '시험 알림', '아기 이름': '홍길동' });
+  const sent = notifyDiscord_({ '촬영 날짜': '2027-01-01', [EVENT_TIME_ITEM]: '11:30', '상품': '시험 알림', '아기 이름': '홍길동', '촬영 장소': '시험 장소' });
   Logger.log(sent ? '디스코드로 시험 알림을 보냈습니다.' : '스크립트 속성 DISCORD_WEBHOOK_URL이 없습니다.');
 }
 
