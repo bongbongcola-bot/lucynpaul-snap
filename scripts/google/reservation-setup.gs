@@ -15,6 +15,7 @@
  * 영수증은 드라이브 "고객영수증안내" 폴더(공유하지 않음)에 구글 문서로 쌓인다. 문자·카톡으로 복사해 보내는 용도다.
  * 영수증의 예약금 계좌는 스크립트 속성 DEPOSIT_ACCOUNT에서 읽는다. 신청서 안내 문구의 계좌는 사장님 요청으로 DEPOSIT_NOTICE에 공개한다.
  * 기존 신청의 영수증은 createReceiptsForExisting()을 한 번 실행해 만든다.
+ * 새 신청 디스코드 알림: 스크립트 속성 DISCORD_WEBHOOK_URL에 웹훅 주소를 넣고 testDiscordNotify()로 확인한다.
  *
  * 사이트 예약 달력은 doGet()을 웹 앱(실행: 나, 액세스: 모든 사용자)으로 배포한 주소에서 마감 날짜·시간대와
  * 가린 아기 이름(홍길동 → 홍○동)을 읽는다. 전체 이름은 웹 앱 밖으로 나가지 않는다.
@@ -176,6 +177,41 @@ function onFormSubmit_(e) {
     receipt = '고객 영수증을 만들지 못했습니다: ' + err.message;
   }
   MailApp.sendEmail(Session.getEffectiveUser().getEmail(), subject, receipt + '\n\n' + body);
+  try {
+    notifyDiscord_(r);
+  } catch (err) {
+    console.error('디스코드 알림 실패: ' + err.message);
+  }
+}
+
+// 새 신청을 디스코드 채널로 알린다. 웹훅 주소는 공개 저장소에 올리지 않도록
+// 스크립트 속성 DISCORD_WEBHOOK_URL에서 읽는다. 속성이 없으면 아무것도 하지 않는다.
+function notifyDiscord_(r) {
+  const url = PropertiesService.getScriptProperties().getProperty('DISCORD_WEBHOOK_URL');
+  if (!url) return false;
+  const slot = slotOfAnswers_(r);
+  const time = r[EVENT_TIME_ITEM] || r[LEGACY_TIME_ITEM];
+  const lines = [
+    '📸 **새 예약 신청**',
+    '날짜: ' + (r['촬영 날짜'] || '-'),
+    '시간대: ' + (slot ? slot.label : '-') + (time ? ' (행사 시작 ' + (time instanceof Date ? Utilities.formatDate(time, TZ, 'HH:mm') : time) + ')' : ''),
+    '상품: ' + (r['상품'] || '-'),
+    '아기 이름: ' + (r['아기 이름'] || '-'),
+  ];
+  const res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ content: lines.join('\n'), allowed_mentions: { parse: [] } }),
+    muteHttpExceptions: true,
+  });
+  if (res.getResponseCode() >= 300) throw new Error('HTTP ' + res.getResponseCode() + ' ' + res.getContentText().slice(0, 200));
+  return true;
+}
+
+// 웹훅 주소를 넣은 뒤 한 번 실행해 디스코드에 시험 메시지가 오는지 확인한다. (처음 실행할 때 외부 연결 권한을 승인한다)
+function testDiscordNotify() {
+  const sent = notifyDiscord_({ '촬영 날짜': '2027-01-01', [EVENT_TIME_ITEM]: '11:30', '상품': '시험 알림', '아기 이름': '홍길동' });
+  Logger.log(sent ? '디스코드로 시험 알림을 보냈습니다.' : '스크립트 속성 DISCORD_WEBHOOK_URL이 없습니다.');
 }
 
 function answers_(response) {

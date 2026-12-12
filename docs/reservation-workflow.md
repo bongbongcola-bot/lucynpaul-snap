@@ -73,3 +73,15 @@ https://docs.google.com/forms/d/e/1FAIpQLSdVMhrifVVVSYczf-3Rs4-lhAE--P_CJ6PWH1db
 
 행사 시간이나 장소가 바뀌었다면 이번 주 안에 알려 주세요.
 ```
+
+## 새 신청 디스코드 알림
+
+신청서가 접수되면 기존 메일 알림과 함께 디스코드 채널로 날짜·시간대·상품·아기 이름이 온다. 코드는 `reservation-setup.gs`의 `notifyDiscord_`이고, 이미 걸려 있는 폼 제출 트리거(`onFormSubmit_`)에서 부른다. 웹훅 주소는 저장소에 넣지 않는다.
+
+1. 디스코드에서 알림 받을 채널의 ⚙️ 채널 편집 → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사.
+2. Apps Script 편집기 → 왼쪽 ⚙️ 프로젝트 설정 → 스크립트 속성 → 스크립트 속성 추가. 속성 `DISCORD_WEBHOOK_URL`, 값에 복사한 주소를 넣고 저장.
+3. 편집기에서 `reservation-setup.gs` 최신 코드로 바꾸고 저장.
+4. 함수 목록에서 `testDiscordNotify` 선택 → 실행. 처음에는 "외부 서비스에 연결" 권한 승인 창이 뜨니 lucynpaulsnap 계정으로 허용한다. 디스코드에 시험 메시지가 오면 끝.
+5. 트리거는 새로 만들 필요 없다(기존 `onFormSubmit_` 사용). 웹 앱(`doGet`)도 바뀌지 않아 재배포할 필요 없다.
+
+웹훅 주소가 새어 나가면 디스코드에서 그 웹후크를 삭제하고 새로 만들어 속성 값만 바꾼다.
