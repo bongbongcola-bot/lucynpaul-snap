@@ -49,6 +49,7 @@ const DETAIL_FIELDS = [
   { label: '상품', headers: ['상품', '상품타입'] },
   { label: '할인·추가 신청', headers: ['추가 신청', '할인이벤트 신청'] },
   { label: '메일 주소', headers: ['메일 주소', '이메일 주소', '메일주소'] },
+  { label: '배송 주소', headers: ['배송 주소', '배송주소'] },
   { label: '요청 사항', headers: ['요청 사항', '기타요청사항'] },
 ];
 
@@ -109,6 +110,23 @@ function ensureDetailColumns_(sheet, needsStatus) {
       sheet.getRange(2, col, sheet.getMaxRows() - 1, 1).setDataValidation(rule);
     }
     if (title === DETAIL.idHeader) sheet.hideColumns(col);
+  });
+}
+
+// 장부 시트에 "연락처"(예약자성함 오른쪽)와 "배송주소"(메일주소 오른쪽) 열을 넣는다. 여러 번 실행해도 한 번만 생긴다.
+// 신청서에는 addContactQuestions()로 "메일 주소"·"배송 주소" 질문을 넣고, 응답 시트에는 열이 자동으로 생긴다.
+function addLedgerContactColumns() {
+  const id = PropertiesService.getScriptProperties().getProperty('LEDGER_SHEET_ID');
+  if (!id) throw new Error('스크립트 속성 LEDGER_SHEET_ID가 없습니다. setupDetailCalendar()를 먼저 실행하세요.');
+  const sheet = SpreadsheetApp.openById(id).getSheets()[0];
+  [['연락처', '예약자성함'], ['배송주소', '메일주소']].forEach(([title, after]) => {
+    const headers = detailHeaders_(sheet);
+    if (headers.indexOf(title) >= 0) return Logger.log(title + ' 이미 있음');
+    const col = headers.indexOf(after) + 1;
+    if (col < 1) return Logger.log(after + ' 열이 없어 ' + title + '을 넣지 못했습니다.');
+    sheet.insertColumnAfter(col);
+    sheet.getRange(1, col + 1).setValue(title);
+    Logger.log(title + ' 열 추가 (' + after + ' 오른쪽)');
   });
 }
 
@@ -184,6 +202,13 @@ function detailRecord_(headers, row, shown, sourceName) {
   const fields = DETAIL_FIELDS.map((f) => {
     let v = text(f.headers);
     if (f.label === '촬영 날짜') v = date;
+    // 예약금 입금일: 시트에 직접 적은 날짜가 있으면 그 날짜, 없으면 신청서 작성일. 둘 다 있으면 작성일을 괄호로 덧붙인다.
+    if (f.label === '예약금 입금일') {
+      const submitted = parseDetailDate_(null, text(['타임스탬프']));
+      v = (v && parseDetailDate_(null, v)) || v;
+      if (v && submitted && v !== submitted) v += ' (신청서 작성일 ' + submitted + ')';
+      else if (!v && submitted) v = submitted + ' (신청서 작성일)';
+    }
     if (f.label === '행사 시작 시간' && time && v !== formatTime_(time)) v = formatTime_(time) + (v ? ' (' + v + ')' : '');
     return [f.label, v];
   });
