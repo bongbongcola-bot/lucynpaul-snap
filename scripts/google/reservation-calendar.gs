@@ -14,8 +14,8 @@
  * 입금 전(접수) 예약도 넣는다.
  *
  * 시트에서 바뀌면:
- *   - 촬영 날짜·행사 시작 시간·장소·상품이 바뀌면 일정을 새 내용으로 옮기고 제목 앞에 [변경]을 붙인다.
- *     바뀌기 전 내용은 메모 맨 아래 "변경 이력"에 남는다.
+ *   - 촬영 날짜·행사 시작 시간·장소·상품이 바뀌면 일정은 처음 날짜·시간·제목에 그대로 두고 제목 앞에 [변경]만 붙인다.
+ *     무엇이 바뀌었는지는 메모 맨 아래 "변경 이력"에 "이전 → 새"로 남고, 메모의 항목은 시트의 지금 내용을 따른다.
  *   - 그 밖의 칸(예약금 입금일, 연락처, 요청 사항 등)이 바뀌면 메모만 고친다.
  *   - 상태를 "취소"로 바꾸면 일정은 지우지 않고 제목 앞에 [취소]를 붙인다. 취소를 풀면 [취소]도 빠진다.
  * 일정 ID는 각 시트의 "캘린더 일정 ID" 열(숨김)에 적는다. 캘린더에서 일정을 직접 지우면 다시 만들지 않는다.
@@ -262,38 +262,40 @@ function createDetailEvent_(cal, rec) {
   const ev = times ? cal.createEvent(title, times[0], times[1], opts)
     : cal.createAllDayEvent(title, new Date(rec.date + 'T00:00:00+09:00'), opts);
   ev.setTag('key', detailKey_(rec));
+  ev.setTag('base', detailTitle_(rec, []));
   ev.setTag('changed', '0');
   return ev;
 }
 
 // 시트 내용과 다르면 일정을 고친다. 고쳤으면 true.
+// 날짜·시간·장소·상품이 바뀌어도 일정은 처음 날짜·시간·제목에 그대로 두고 제목 앞에 [변경]만 붙인다(사장님 결정).
+// 무엇이 바뀌었는지는 메모 맨 아래 "변경 이력"에 "이전 → 새" 로 남긴다.
 function updateDetailEvent_(ev, rec) {
   const key = detailKey_(rec);
   const oldKey = ev.getTag('key') || '';
   let changed = ev.getTag('changed') === '1';
   let history = ev.getTag('history') || '';
-  let moved = false;
+  const base = ev.getTag('base') || ev.getTitle().replace(/^(\[(취소|변경)\] )+/, '');
+  let keyChanged = false;
   if (oldKey && oldKey !== key) {
     changed = true;
-    moved = true;
+    keyChanged = true;
     const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-    history = (history ? history + '\n' : '') + today + ' 변경 전: ' + oldKey;
+    history = (history ? history + '\n' : '') + today + ' ' + oldKey + ' → ' + key;
   }
   const marks = [];
   if (rec.cancelled) marks.push('취소');
   if (changed) marks.push('변경');
-  const title = detailTitle_(rec, marks);
+  const title = marks.map((m) => '[' + m + '] ').join('') + base;
   const desc = detailDescription_(rec, history);
-  if (!moved && ev.getTitle() === title && ev.getDescription() === desc) return false;
+  if (!keyChanged && ev.getTitle() === title && ev.getDescription() === desc) return false;
 
-  if (moved) {
-    const times = detailTimes_(rec);
-    if (times) ev.setTime(times[0], times[1]);
-    else ev.setAllDayDate(new Date(rec.date + 'T00:00:00+09:00'));
+  if (keyChanged) {
     ev.setTag('key', key);
     ev.setTag('changed', '1');
     ev.setTag('history', history);
   }
+  if (!ev.getTag('base')) ev.setTag('base', base);
   if (ev.getTitle() !== title) ev.setTitle(title);
   if (ev.getDescription() !== desc) ev.setDescription(desc);
   return true;
