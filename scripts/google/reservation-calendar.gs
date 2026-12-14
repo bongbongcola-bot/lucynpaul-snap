@@ -9,7 +9,7 @@
  *   1. 신청서 응답 시트 "루시앤폴스냅 예약 접수" (스크립트 속성 SHEET_ID)
  *   2. 직접 적어 온 예약 장부 "루시앤폴 촬영예약 2025-2026" (스크립트 속성 LEDGER_SHEET_ID)
  *
- * 일정: 촬영 날짜 + 행사 시작 시간부터 3시간. 제목 "[행사 시작 시간] 촬영 장소 - 아기 이름 - 상품".
+ * 일정: 촬영 날짜 + 촬영 시작 시간(행사 1시간 전)부터 3시간. 제목 "[행사 시작 시간] 촬영 장소 - 아기 이름 - 상품".
  * 시간을 읽지 못하면 종일 일정으로 만들고 제목에 [시간 미정]을 쓴다.
  * 입금 전(접수) 예약도 넣는다.
  *
@@ -143,6 +143,8 @@ function syncDetailCalendar() {
   if (!lock.tryLock(1000)) return;
   try {
     const started = Date.now();
+    // 신청서 응답 시트의 촬영 시작 시간·시간대·예약금 입금일 빈칸을 먼저 채운다(reservation-setup.gs).
+    fillDerivedColumns_(responseSheet_());
     const cal = detailCalendar_();
     const events = {};
     cal.getEvents(new Date('2020-01-01T00:00:00+09:00'), new Date('2040-01-01T00:00:00+09:00'))
@@ -275,7 +277,8 @@ function detailDescription_(rec, history) {
 
 function detailTimes_(rec) {
   if (!rec.time) return null;
-  const start = new Date(rec.date + 'T' + formatTime_(rec.time) + ':00+09:00');
+  // 촬영은 행사 1시간 전에 시작한다(SHOOT_LEAD_HOURS). 제목의 [시간]은 행사 시작 시간 그대로.
+  const start = new Date(new Date(rec.date + 'T' + formatTime_(rec.time) + ':00+09:00').getTime() - SHOOT_LEAD_HOURS * 3600 * 1000);
   return [start, new Date(start.getTime() + DETAIL.hours * 3600 * 1000)];
 }
 
@@ -288,6 +291,7 @@ function createDetailEvent_(cal, rec) {
     : cal.createAllDayEvent(title, new Date(rec.date + 'T00:00:00+09:00'), opts);
   ev.setTag('key', detailKey_(rec));
   ev.setTag('base', detailTitle_(rec, []));
+  ev.setTag('lead', '1');
   ev.setTag('changed', '0');
   return ev;
 }
@@ -313,7 +317,18 @@ function updateDetailEvent_(ev, rec) {
   if (changed) marks.push('변경');
   const title = marks.map((m) => '[' + m + '] ').join('') + base;
   const desc = detailDescription_(rec, history);
-  if (!keyChanged && ev.getTitle() === title && ev.getDescription() === desc) return false;
+  // 2026-12-15 이전에 만든 일정은 행사 시작 시간부터였다. 촬영 시작 시간(1시간 전)부터로 한 번 당긴다.
+  // 시트 날짜가 바뀌어도 일정은 처음 자리에 두므로 지금 일정 시간을 기준으로 당긴다.
+  let shifted = false;
+  if (ev.getTag('lead') !== '1') {
+    if (!ev.isAllDayEvent()) {
+      const s = new Date(ev.getStartTime().getTime() - SHOOT_LEAD_HOURS * 3600 * 1000);
+      ev.setTime(s, new Date(s.getTime() + DETAIL.hours * 3600 * 1000));
+    }
+    ev.setTag('lead', '1');
+    shifted = true;
+  }
+  if (!keyChanged && !shifted && ev.getTitle() === title && ev.getDescription() === desc) return false;
 
   if (keyChanged) {
     ev.setTag('key', key);

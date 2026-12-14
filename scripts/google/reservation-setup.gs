@@ -379,6 +379,10 @@ function onSheetEdit_(e) {
   const sheet = e.range.getSheet();
   if (e.range.getRow() < 2 || e.range.getNumColumns() !== 1) return;
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  if (headers[e.range.getColumn() - 1] === EVENT_TIME_ITEM) {
+    fillDerivedColumns_(sheet, e.range.getRow(), true);
+    return;
+  }
   if (headers[e.range.getColumn() - 1] !== '상태') return;
   if (e.value !== '확정' && e.value !== '취소') return;
 
@@ -425,6 +429,50 @@ function migrateToSlots() {
   });
   CacheService.getScriptCache().remove(BUSY_CACHE_KEY);
   Logger.log('종일 마감 ' + legacy.length + '개 삭제, 시간대 마감 ' + created + '개 생성');
+}
+
+// 신청서 응답 시트에서 자동으로 채우는 칸. "촬영 시작 시간"과 "촬영 시간대"는 예전 신청서의 질문 열을 그대로 쓴다.
+const SHOOT_LEAD_HOURS = 1;
+
+// 빈칸을 채운다: 촬영 시작 시간 = 행사 시작 시간 1시간 전, 촬영 시간대 = 오전 (10:00~14:00) / 오후 (15:00~20:00)
+// (14시부터 오후), 예약금 입금일 = 신청서 작성일(타임스탬프 날짜). 이미 적힌 값은 그대로 둔다.
+// onlyRow와 force를 주면 그 행의 촬영 시작 시간·시간대를 행사 시작 시간으로 다시 계산한다(행사 시작 시간을 고쳤을 때).
+// 행사 시작 시간이 없는 예전 응답은 예전 "촬영 시작 시간" 답으로 시간대만 정한다.
+function fillDerivedColumns_(sheet, onlyRow, force) {
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+  const col = { ts: headers.indexOf('타임스탬프'), event: headers.indexOf(EVENT_TIME_ITEM), shoot: headers.indexOf(LEGACY_TIME_ITEM),
+    slot: headers.indexOf(SLOT_ITEM), deposit: headers.indexOf('예약금 입금일') };
+  if (Object.keys(col).some((k) => col[k] < 0)) return 0;
+  const first = onlyRow || 2;
+  const last = onlyRow || sheet.getLastRow();
+  if (last < first) return 0;
+  const range = sheet.getRange(first, 1, last - first + 1, headers.length);
+  const values = range.getValues();
+  const shown = range.getDisplayValues();
+  const pad = (n) => String(n).padStart(2, '0');
+  let filled = 0;
+  values.forEach((row, i) => {
+    const r = first + i;
+    const blank = (k) => String(shown[i][col[k]]).trim() === '';
+    if (blank('ts')) return;
+    const event = parseEventTime_(shown[i][col.event]);
+    const base = event || parseEventTime_(shown[i][col.shoot]);
+    if (event && (force || blank('shoot'))) {
+      sheet.getRange(r, col.shoot + 1).setValue(pad(Math.max(event.h - SHOOT_LEAD_HOURS, 0)) + ':' + pad(event.m));
+      filled++;
+    }
+    const slot = base ? slotOfHour_(base.h) : null;
+    if (slot && ((force && event) || blank('slot'))) {
+      sheet.getRange(r, col.slot + 1).setValue(slot.legacyLabel);
+      filled++;
+    }
+    if (blank('deposit') && row[col.ts] instanceof Date) {
+      sheet.getRange(r, col.deposit + 1).setValue(Utilities.formatDate(row[col.ts], TZ, 'yyyy-MM-dd'));
+      filled++;
+    }
+  });
+  if (filled) SpreadsheetApp.flush();
+  return filled;
 }
 
 const BUSY_CACHE_KEY = 'busy';
