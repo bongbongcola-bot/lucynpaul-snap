@@ -100,11 +100,13 @@ function buildForm_() {
   form.addTextItem().setTitle('연락처').setHelpText('예: 010-1234-5678').setRequired(true)
     .setValidation(FormApp.createTextValidation().requireTextMatchesPattern('^0\\d{1,2}-?\\d{3,4}-?\\d{4}$')
       .setHelpText('휴대폰 번호 형식으로 적어 주세요.').build());
+  addEmailItem_(form);
   form.addTextItem().setTitle('아기 이름').setRequired(true);
   form.addDateItem().setTitle('촬영 날짜').setRequired(true);
   addEventTimeItem_(form);
   form.addTextItem().setTitle('촬영 장소').setHelpText('지역과 장소 이름 (예: 청주 메리다컨벤션)').setRequired(true);
   form.addMultipleChoiceItem().setTitle('상품').setChoiceValues(PRODUCTS).setRequired(true);
+  addAddressItem_(form);
   form.addCheckboxItem().setTitle('추가 신청').setHelpText('해당하는 항목을 모두 골라 주세요. 할인 혜택은 상담 때 안내드립니다.')
     .setChoiceValues(EXTRAS);
   form.addParagraphTextItem().setTitle('요청 사항').setHelpText('행사 순서, 꼭 담고 싶은 장면 등');
@@ -128,6 +130,31 @@ function addDepositNotice() {
   const exists = form.getItems().some((it) => it.getTitle() === DEPOSIT_ITEM);
   if (!exists) addDepositItem_(form);
   Logger.log('예약금 안내 반영, 체크박스 ' + (exists ? '이미 있음' : '추가'));
+}
+
+const EMAIL_ITEM = '메일 주소';
+const ADDRESS_ITEM = '배송 주소';
+
+function addEmailItem_(form) {
+  return form.addTextItem().setTitle(EMAIL_ITEM).setHelpText('예: lucy@example.com').setRequired(true)
+    .setValidation(FormApp.createTextValidation().requireTextIsEmail().setHelpText('메일 주소 형식으로 적어 주세요.').build());
+}
+
+function addAddressItem_(form) {
+  return form.addParagraphTextItem().setTitle(ADDRESS_ITEM)
+    .setHelpText('앨범세트·싱글앨범·인화를 신청하신 분만 적어 주세요. 앨범과 인화 사진을 받으실 주소입니다.');
+}
+
+// 이미 만든 폼에 "메일 주소"(필수, 연락처 아래)와 "배송 주소"(선택, 상품 아래)를 넣는다. 여러 번 실행해도 하나씩만 생긴다.
+function addContactQuestions() {
+  const form = FormApp.openById(PropertiesService.getScriptProperties().getProperty('FORM_ID'));
+  const find = (title) => form.getItems().find((it) => it.getTitle() === title);
+  [[EMAIL_ITEM, addEmailItem_, '연락처'], [ADDRESS_ITEM, addAddressItem_, '상품']].forEach(([title, add, after]) => {
+    if (find(title)) return Logger.log(title + ' 이미 있음');
+    const item = add(form);
+    form.moveItem(item.getIndex(), find(after).getIndex() + 1);
+    Logger.log(title + ' 추가 (' + after + ' 아래)');
+  });
 }
 
 function addEventTimeItem_(form) {
@@ -181,6 +208,12 @@ function onFormSubmit_(e) {
     notifyDiscord_(r);
   } catch (err) {
     console.error('디스코드 알림 실패: ' + err.message);
+  }
+  // 예약 상세 캘린더(reservation-calendar.gs). 시트에 행이 아직 안 써졌으면 10분 주기 동기화가 이어받는다.
+  try {
+    if (typeof syncDetailCalendar === 'function') syncDetailCalendar();
+  } catch (err) {
+    console.error('예약 캘린더 반영 실패: ' + err.message);
   }
 }
 
@@ -346,6 +379,10 @@ function onSheetEdit_(e) {
   const sheet = e.range.getSheet();
   if (e.range.getRow() < 2 || e.range.getNumColumns() !== 1) return;
   const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  if (headers[e.range.getColumn() - 1] === EVENT_TIME_ITEM) {
+    fillDerivedColumns_(sheet, e.range.getRow(), true);
+    return;
+  }
   if (headers[e.range.getColumn() - 1] !== '상태') return;
   if (e.value !== '확정' && e.value !== '취소') return;
 
@@ -392,6 +429,50 @@ function migrateToSlots() {
   });
   CacheService.getScriptCache().remove(BUSY_CACHE_KEY);
   Logger.log('종일 마감 ' + legacy.length + '개 삭제, 시간대 마감 ' + created + '개 생성');
+}
+
+// 신청서 응답 시트에서 자동으로 채우는 칸. "촬영 시작 시간"과 "촬영 시간대"는 예전 신청서의 질문 열을 그대로 쓴다.
+const SHOOT_LEAD_HOURS = 1;
+
+// 빈칸을 채운다: 촬영 시작 시간 = 행사 시작 시간 1시간 전, 촬영 시간대 = 오전 (10:00~14:00) / 오후 (15:00~20:00)
+// (14시부터 오후), 예약금 입금일 = 신청서 작성일(타임스탬프 날짜). 이미 적힌 값은 그대로 둔다.
+// onlyRow와 force를 주면 그 행의 촬영 시작 시간·시간대를 행사 시작 시간으로 다시 계산한다(행사 시작 시간을 고쳤을 때).
+// 행사 시작 시간이 없는 예전 응답은 예전 "촬영 시작 시간" 답으로 시간대만 정한다.
+function fillDerivedColumns_(sheet, onlyRow, force) {
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+  const col = { ts: headers.indexOf('타임스탬프'), event: headers.indexOf(EVENT_TIME_ITEM), shoot: headers.indexOf(LEGACY_TIME_ITEM),
+    slot: headers.indexOf(SLOT_ITEM), deposit: headers.indexOf('예약금 입금일') };
+  if (Object.keys(col).some((k) => col[k] < 0)) return 0;
+  const first = onlyRow || 2;
+  const last = onlyRow || sheet.getLastRow();
+  if (last < first) return 0;
+  const range = sheet.getRange(first, 1, last - first + 1, headers.length);
+  const values = range.getValues();
+  const shown = range.getDisplayValues();
+  const pad = (n) => String(n).padStart(2, '0');
+  let filled = 0;
+  values.forEach((row, i) => {
+    const r = first + i;
+    const blank = (k) => String(shown[i][col[k]]).trim() === '';
+    if (blank('ts')) return;
+    const event = parseEventTime_(shown[i][col.event]);
+    const base = event || parseEventTime_(shown[i][col.shoot]);
+    if (event && (force || blank('shoot'))) {
+      sheet.getRange(r, col.shoot + 1).setValue(pad(Math.max(event.h - SHOOT_LEAD_HOURS, 0)) + ':' + pad(event.m));
+      filled++;
+    }
+    const slot = base ? slotOfHour_(base.h) : null;
+    if (slot && ((force && event) || blank('slot'))) {
+      sheet.getRange(r, col.slot + 1).setValue(slot.legacyLabel);
+      filled++;
+    }
+    if (blank('deposit') && row[col.ts] instanceof Date) {
+      sheet.getRange(r, col.deposit + 1).setValue(Utilities.formatDate(row[col.ts], TZ, 'yyyy-MM-dd'));
+      filled++;
+    }
+  });
+  if (filled) SpreadsheetApp.flush();
+  return filled;
 }
 
 const BUSY_CACHE_KEY = 'busy';
