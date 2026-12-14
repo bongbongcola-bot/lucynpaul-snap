@@ -182,6 +182,12 @@ function onFormSubmit_(e) {
   } catch (err) {
     console.error('디스코드 알림 실패: ' + err.message);
   }
+  // 예약 상세 캘린더(reservation-calendar.gs). 시트에 행이 아직 안 써졌으면 10분 주기 동기화가 이어받는다.
+  try {
+    if (typeof syncDetailCalendar === 'function') syncDetailCalendar();
+  } catch (err) {
+    console.error('예약 캘린더 반영 실패: ' + err.message);
+  }
 }
 
 // 새 신청을 디스코드 채널로 알린다. 웹훅 주소는 공개 저장소에 올리지 않도록
